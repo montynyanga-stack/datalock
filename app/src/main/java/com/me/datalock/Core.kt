@@ -1,11 +1,17 @@
 package com.me.datalock
 
 import android.app.AppOpsManager
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.usage.NetworkStats
 import android.app.usage.NetworkStatsManager
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
+import android.os.SystemClock
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -15,7 +21,10 @@ data class Pack(
     val size: Long,
     val start: Long,
     val apps: List<String>,
-    val valid: Long // validity in milliseconds, 0 = no time limit
+    val valid: Long,
+    val lockLeft: Long = 0L,
+    val lockElapsed: Long = 0L,
+    val lockWall: Long = 0L
 )
 
 object Store {
@@ -33,7 +42,10 @@ object Store {
                         o.getString("id"), o.getString("name"),
                         o.getLong("size"), o.getLong("start"),
                         List(ap.length()) { ap.getString(it) },
-                        o.optLong("valid", 0L)
+                        o.optLong("valid", 0L),
+                        o.optLong("lockLeft", 0L),
+                        o.optLong("lockElapsed", 0L),
+                        o.optLong("lockWall", 0L)
                     )
                 )
             }
@@ -49,10 +61,33 @@ object Store {
                     .put("size", p.size).put("start", p.start)
                     .put("apps", JSONArray(p.apps))
                     .put("valid", p.valid)
+                    .put("lockLeft", p.lockLeft)
+                    .put("lockElapsed", p.lockElapsed)
+                    .put("lockWall", p.lockWall)
             )
         }
         sp(c).edit().putString("packs", a.toString()).apply()
     }
+
+    // Lock time runs on the phone's own uptime clock, so changing the date does not help.
+    fun tickLocks(c: Context): MutableList<Pack> {
+        val l = load(c)
+        val e = SystemClock.elapsedRealtime()
+        val w = System.currentTimeMillis()
+        var changed = false
+        val out = l.map { p ->
+            if (p.lockLeft <= 0L) p else {
+                val d = if (e >= p.lockElapsed) e - p.lockElapsed
+                        else maxOf(0L, w - p.lockWall)
+                changed = true
+                p.copy(lockLeft = maxOf(0L, p.lockLeft - d), lockElapsed = e, lockWall = w)
+            }
+        }
+        if (changed) save(c, out)
+        return out.toMutableList()
+    }
+
+    fun anyLocked(c: Context) = tickLocks(c).any { it.lockLeft > 0L }
 
     fun isOn(c: Context) = sp(c).getBoolean("on", false)
     fun setOn(c: Context, v: Boolean) = sp(c).edit().putBoolean("on", v).apply()
@@ -103,10 +138,29 @@ object Policy {
 
     fun finished(c: Context, p: Pack) = expired(p) || Usage.used(c, p) >= p.size
 
-    // packages that must have NO internet
     fun blocked(c: Context): List<String> {
         val allowed = HashSet<String>()
         for (p in Store.load(c)) if (!finished(c, p)) allowed.addAll(p.apps)
         return apps(c).map { it.first }.filter { it !in allowed }
     }
 }
+
+object Notif {
+    fun show(c: Context) {
+        try {
+            val nm = c.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.createNotificationChannel(
+                NotificationChannel("dl", "DataLock", NotificationManager.IMPORTANCE_LOW)
+            )
+            val pi = PendingIntent.getActivity(
+                c, 0,
+                Intent(c, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            )
+            val n = Notification.Builder(c, "dl")
+                .setSmallIcon(android.R.drawable.ic_lock_idle_lock)
+                .setContentTitle("DataLock")
+                .setContentText("Tap to open")
+                .setOngoing(true)
+                .setContentIntent(pi)
+                .buil

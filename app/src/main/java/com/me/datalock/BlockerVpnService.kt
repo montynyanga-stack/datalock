@@ -13,14 +13,21 @@ class BlockerVpnService : VpnService() {
     private val h = Handler(Looper.getMainLooper())
     private val tick = object : Runnable {
         override fun run() {
+            Store.tickLocks(this@BlockerVpnService)
             applyRules()
             h.postDelayed(this, 30000L)
         }
     }
 
     override fun onStartCommand(i: Intent?, f: Int, id: Int): Int {
-        if (i?.action == "STOP") { stopVpn(); return START_NOT_STICKY }
+        if (i?.action == "STOP") {
+            // A locked bundle cannot be stopped.
+            if (Store.anyLocked(this)) return START_STICKY
+            stopVpn()
+            return START_NOT_STICKY
+        }
         Store.setOn(this, true)
+        Notif.show(this)
         h.removeCallbacks(tick)
         h.post(tick)
         return START_STICKY

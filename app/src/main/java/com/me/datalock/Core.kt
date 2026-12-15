@@ -143,9 +143,7 @@ object Policy {
         for (p in Store.load(c)) if (!finished(c, p)) allowed.addAll(p.apps)
         return apps(c).map { it.first }.filter { it !in allowed }
     }
-}
-
-object Notif {
+}object Notif {
     fun show(c: Context) {
         try {
             val nm = c.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -163,4 +161,17 @@ object Notif {
                 .setContentText("Tap to open")
                 .setOngoing(true)
                 .setContentIntent(pi)
-                .buil
+                .build()
+            nm.notify(1, n)
+        } catch (e: Exception) {}
+    }
+}
+
+class BootReceiver : BroadcastReceiver() {
+    override fun onReceive(c: Context, i: Intent) {
+        Notif.show(c)
+        if (Store.isOn(c)) {
+            try { c.startService(Intent(c, BlockerVpnService::class.java)) } catch (e: Exception) {}
+        }
+    }
+}

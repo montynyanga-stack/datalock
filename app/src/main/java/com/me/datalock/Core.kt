@@ -138,10 +138,15 @@ object Policy {
 
     fun finished(c: Context, p: Pack) = expired(p) || Usage.used(c, p) >= p.size
 
+    // Apps that are never blocked. Facebook can be free on Airtel, and the phone
+    // cannot tell free from paid, so we leave the Facebook apps alone.
+    // Messenger (com.facebook.orca) is NOT in this list, so it stays blocked.
+    val NEVER_BLOCK = setOf("com.facebook.katana", "com.facebook.lite")
+
     fun blocked(c: Context): List<String> {
         val allowed = HashSet<String>()
         for (p in Store.load(c)) if (!finished(c, p)) allowed.addAll(p.apps)
-        return apps(c).map { it.first }.filter { it !in allowed }
+        return apps(c).map { it.first }.filter { it !in allowed && it !in NEVER_BLOCK }
     }
 }object Notif {
     fun show(c: Context) {

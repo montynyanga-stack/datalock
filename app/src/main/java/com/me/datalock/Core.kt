@@ -14,7 +14,8 @@ data class Pack(
     val name: String,
     val size: Long,
     val start: Long,
-    val apps: List<String>
+    val apps: List<String>,
+    val valid: Long // validity in milliseconds, 0 = no time limit
 )
 
 object Store {
@@ -31,7 +32,8 @@ object Store {
                     Pack(
                         o.getString("id"), o.getString("name"),
                         o.getLong("size"), o.getLong("start"),
-                        List(ap.length()) { ap.getString(it) }
+                        List(ap.length()) { ap.getString(it) },
+                        o.optLong("valid", 0L)
                     )
                 )
             }
@@ -46,6 +48,7 @@ object Store {
                 JSONObject().put("id", p.id).put("name", p.name)
                     .put("size", p.size).put("start", p.start)
                     .put("apps", JSONArray(p.apps))
+                    .put("valid", p.valid)
             )
         }
         sp(c).edit().putString("packs", a.toString()).apply()
@@ -85,7 +88,6 @@ object Usage {
 }
 
 object Policy {
-    // list of (package, label) for apps that have a launcher icon
     fun apps(c: Context): List<Pair<String, String>> {
         val pm = c.packageManager
         val i = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
@@ -96,7 +98,10 @@ object Policy {
             .sortedBy { it.second.lowercase() }
     }
 
-    fun finished(c: Context, p: Pack) = Usage.used(c, p) >= p.size
+    fun expired(p: Pack) =
+        p.valid > 0 && System.currentTimeMillis() >= p.start + p.valid
+
+    fun finished(c: Context, p: Pack) = expired(p) || Usage.used(c, p) >= p.size
 
     // packages that must have NO internet
     fun blocked(c: Context): List<String> {

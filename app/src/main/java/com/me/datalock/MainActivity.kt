@@ -63,6 +63,17 @@ class MainActivity : Activity() {
 
     private fun gb(x: Long) = String.format("%.2f", x / 1e9)
 
+    private fun timeLeft(p: Pack): String {
+        if (p.valid <= 0) return "no time limit"
+        val ms = p.start + p.valid - System.currentTimeMillis()
+        if (ms <= 0) return "time ended"
+        val m = ms / 60000
+        val d = m / 1440
+        val hr = (m % 1440) / 60
+        val mi = m % 60
+        return if (d > 0) "${d}d ${hr}h left" else "${hr}h ${mi}m left"
+    }
+
     private fun refresh() {
         val access = Usage.hasAccess(this)
         status.text = (if (Store.isOn(this)) "Blocker: ON" else "Blocker: OFF") +
@@ -70,7 +81,7 @@ class MainActivity : Activity() {
         list.removeAllViews()
         for (p in Store.load(this)) {
             val used = Usage.used(this, p)
-            val done = used >= p.size
+            val done = Policy.expired(p) || used >= p.size
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(24, 24, 24, 24)
@@ -84,7 +95,7 @@ class MainActivity : Activity() {
             card.addView(TextView(this).apply {
                 text = "${gb(used)} / ${gb(p.size)} GB  -  " +
                     (if (done) "FINISHED (blocked)" else "active") +
-                    "\n${p.apps.size} apps"
+                    "\n${timeLeft(p)}  -  ${p.apps.size} apps"
             })
             card.setOnLongClickListener {
                 AlertDialog.Builder(this).setTitle("Delete ${p.name}?")
@@ -112,8 +123,13 @@ class MainActivity : Activity() {
             hint = "Size in GB (e.g. 4.8)"
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
         }
+        val hours = EditText(this).apply {
+            hint = "Valid for hours (24 = 1 day, 168 = 7 days, 0 = none)"
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+        }
         box.addView(name)
         box.addView(size)
+        box.addView(hours)
         val checks = ArrayList<Pair<String, CheckBox>>()
         for ((pkg, label) in Policy.apps(this)) {
             val cb = CheckBox(this)
@@ -130,13 +146,19 @@ class MainActivity : Activity() {
             .setView(ScrollView(this).apply { addView(box) })
             .setPositiveButton("Save") { _, _ ->
                 val g = size.text.toString().toDoubleOrNull()
+                val hr = hours.text.toString().toDoubleOrNull() ?: 0.0
                 val picked = checks.filter { it.second.isChecked && it.second.isEnabled }.map { it.first }
-                if (name.text.isBlank() || g == null || g <= 0 || picked.isEmpty()) {
+                if (name.text.isBlank() || g == null || g <= 0 || hr < 0 || picked.isEmpty()) {
                     Toast.makeText(this, "Need a name, a size and at least one app", Toast.LENGTH_LONG).show()
                 } else {
                     val l = Store.load(this)
-                    l.add(Pack(UUID.randomUUID().toString(), name.text.toString().trim(),
-                        (g * 1e9).toLong(), System.currentTimeMillis(), picked))
+                    l.add(
+                        Pack(
+                            UUID.randomUUID().toString(), name.text.toString().trim(),
+                            (g * 1e9).toLong(), System.currentTimeMillis(), picked,
+                            (hr * 3600000.0).toLong()
+                        )
+                    )
                     Store.save(this, l)
                     if (Store.isOn(this)) startBlocker() else refresh()
                 }

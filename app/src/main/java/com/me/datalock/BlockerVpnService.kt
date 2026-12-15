@@ -9,14 +9,32 @@ import java.io.FileInputStream
 
 class BlockerVpnService : VpnService() {
     private var tun: ParcelFileDescriptor? = null
+    private var current: List<String> = emptyList()
     private val h = Handler(Looper.getMainLooper())
-    private val autoStop = Runnable { stopVpn() }
+    private val tick = object : Runnable {
+        override fun run() {
+            applyRules()
+            h.postDelayed(this, 30000L)
+        }
+    }
 
     override fun onStartCommand(i: Intent?, f: Int, id: Int): Int {
         if (i?.action == "STOP") { stopVpn(); return START_NOT_STICKY }
-        val blocked = i?.getStringArrayListExtra("blocked") ?: arrayListOf()
-        try { tun?.close() } catch (e: Exception) {}
-        tun = null
+        Store.setOn(this, true)
+        h.removeCallbacks(tick)
+        h.post(tick)
+        return START_STICKY
+    }
+
+    private fun applyRules() {
+        val blocked = Policy.blocked(this).sorted()
+        if (blocked == current && (tun != null || blocked.isEmpty())) return
+        if (blocked.isEmpty()) {
+            try { tun?.close() } catch (e: Exception) {}
+            tun = null
+            current = blocked
+            return
+        }
         val b = Builder().setSession("DataLock")
             .addAddress("10.0.0.2", 32).addRoute("0.0.0.0", 0)
             .addAddress("fd00::2", 128).addRoute("::", 0)
@@ -24,25 +42,24 @@ class BlockerVpnService : VpnService() {
         blocked.forEach {
             try { b.addAllowedApplication(it); n++ } catch (e: Exception) {}
         }
-        // Safety: with zero apps added, Android would block ALL apps.
-        if (n == 0) { stopVpn(); return START_NOT_STICKY }
-        val fd = b.establish()
-        if (fd == null) { stopVpn(); return START_NOT_STICKY }
+        if (n == 0) return
+        val fd = b.establish() ?: return
+        try { tun?.close() } catch (e: Exception) {}
         tun = fd
-        h.removeCallbacks(autoStop)
-        h.postDelayed(autoStop, 10 * 60 * 1000L) // 10 minute test stop
+        current = blocked
         Thread {
             val s = FileInputStream(fd.fileDescriptor)
             val buf = ByteArray(32767)
             try { while (s.read(buf) >= 0) { /* drop packet */ } } catch (e: Exception) {}
         }.start()
-        return START_NOT_STICKY
     }
 
     private fun stopVpn() {
-        h.removeCallbacks(autoStop)
+        Store.setOn(this, false)
+        h.removeCallbacks(tick)
         try { tun?.close() } catch (e: Exception) {}
         tun = null
+        current = emptyList()
         stopSelf()
     }
 

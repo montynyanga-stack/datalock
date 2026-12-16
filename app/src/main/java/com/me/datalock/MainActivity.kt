@@ -161,16 +161,7 @@ class MainActivity : Activity() {
                     (if (locked) "\nLOCKED: ${span(p.lockLeft)} left" else "")
             })
             card.setOnLongClickListener {
-                if (p.lockLeft > 0L) {
-                    Toast.makeText(this, "Locked. Cannot delete.", Toast.LENGTH_LONG).show()
-                } else {
-                    AlertDialog.Builder(this).setTitle("Delete ${p.name}?")
-                        .setPositiveButton("Delete") { _, _ ->
-                            Store.save(this, Store.load(this).filter { it.id != p.id })
-                            if (Store.isOn(this)) startBlocker() else refresh()
-                        }
-                        .setNegativeButton("Cancel", null).show()
-                }
+                Toast.makeText(this, "Bundles cannot be deleted.", Toast.LENGTH_LONG).show()
                 true
             }
             val lp = LinearLayout.LayoutParams(-1, -2).apply { topMargin = 24 }

@@ -1,5 +1,8 @@
 package com.me.datalock
 
+import android.app.usage.UsageEvents
+import android.app.usage.UsageStatsManager
+import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
@@ -24,6 +27,36 @@ class BlockerVpnService : VpnService() {
     private var cellCb: ConnectivityManager.NetworkCallback? = null
     private var wifiCb: ConnectivityManager.NetworkCallback? = null
 
+    // Facebook in front of the screen right now? Then the blocker steps aside.
+    private var fgPkg: String? = null
+    private var lastEvt = 0L
+    private var fbFront = false
+
+    private val fgTick = object : Runnable {
+        override fun run() {
+            val now = fbOnTop()
+            if (now != fbFront) { fbFront = now; applyRules() }
+            h.postDelayed(this, 1000L)
+        }
+    }
+
+    private fun fbOnTop(): Boolean {
+        try {
+            val um = getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
+            val end = System.currentTimeMillis()
+            val start = if (lastEvt == 0L) end - 3600000L else lastEvt
+            val ev = um.queryEvents(start, end)
+            val e = UsageEvents.Event()
+            while (ev.hasNextEvent()) {
+                ev.getNextEvent(e)
+                lastEvt = maxOf(lastEvt, e.timeStamp + 1)
+                if (e.eventType == UsageEvents.Event.ACTIVITY_RESUMED) fgPkg = e.packageName
+                else if (e.eventType == UsageEvents.Event.ACTIVITY_PAUSED && e.packageName == fgPkg) fgPkg = null
+            }
+        } catch (ex: Exception) {}
+        return fgPkg in Policy.NEVER_BLOCK
+    }
+
     private val tick = object : Runnable {
         override fun run() {
             Store.tickLocks(this@BlockerVpnService)
@@ -44,6 +77,8 @@ class BlockerVpnService : VpnService() {
         watchNetworks()
         h.removeCallbacks(tick)
         h.post(tick)
+        h.removeCallbacks(fgTick)
+        h.post(fgTick)
         return START_STICKY
     }
 
@@ -104,7 +139,7 @@ class BlockerVpnService : VpnService() {
     private fun applyRules() {
         // Mobile data is "in use" when it is up and there is no working Wi-Fi.
         val mobileInUse = cellNets.isNotEmpty() && wifiNets.isEmpty()
-        val blocked = if (mobileInUse) Policy.blocked(this).sorted() else emptyList()
+        val blocked = if (mobileInUse && !fbFront) Policy.blocked(this).sorted() else emptyList()
         // Wi-Fi or mobile data off: close the tunnel completely, so the VPN key disappears.
         // The service stays alive in the background (foreground notification) and
         // opens the tunnel again the moment mobile data comes on.
@@ -138,6 +173,7 @@ class BlockerVpnService : VpnService() {
     private fun stopVpn() {
         Store.setOn(this, false)
         h.removeCallbacks(tick)
+        h.removeCallbacks(fgTick)
         unwatchNetworks()
         try { tun?.close() } catch (e: Exception) {}
         tun = null

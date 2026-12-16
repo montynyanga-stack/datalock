@@ -1,11 +1,13 @@
 package com.me.datalock
 
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.net.VpnService
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.ParcelFileDescriptor
@@ -38,11 +40,25 @@ class BlockerVpnService : VpnService() {
             return START_NOT_STICKY
         }
         Store.setOn(this, true)
-        Notif.show(this)
+        goForeground()
         watchNetworks()
         h.removeCallbacks(tick)
         h.post(tick)
         return START_STICKY
+    }
+
+    // Runs as a foreground service so Android does not kill it in the background.
+    private fun goForeground() {
+        try {
+            val n = Notif.build(this)
+            if (Build.VERSION.SDK_INT >= 34) {
+                startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            } else {
+                startForeground(1, n)
+            }
+        } catch (e: Exception) {
+            Notif.show(this)
+        }
     }
 
     // Wakes the blocker up by itself when mobile data comes on, and calms it down on Wi-Fi.
@@ -89,10 +105,16 @@ class BlockerVpnService : VpnService() {
         // Mobile data is "in use" when it is up and there is no working Wi-Fi.
         val mobileInUse = cellNets.isNotEmpty() && wifiNets.isEmpty()
         val blocked = if (mobileInUse) Policy.blocked(this).sorted() else emptyList()
-        // Nothing to block (Wi-Fi, mobile data off, or every app is in a bundle):
-        // keep the tunnel open for DataLock itself only. Other apps are not touched,
-        // and the service stays alive so it can wake up when mobile data comes on.
-        val wanted = if (blocked.isEmpty()) listOf(packageName) else blocked
+        // Wi-Fi or mobile data off: close the tunnel completely, so the VPN key disappears.
+        // The service stays alive in the background (foreground notification) and
+        // opens the tunnel again the moment mobile data comes on.
+        if (blocked.isEmpty()) {
+            try { tun?.close() } catch (e: Exception) {}
+            tun = null
+            current = emptyList()
+            return
+        }
+        val wanted = blocked
         if (wanted == current && tun != null) return
         val b = Builder().setSession("DataLock")
             .addAddress("10.0.0.2", 32).addRoute("0.0.0.0", 0)

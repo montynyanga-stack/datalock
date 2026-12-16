@@ -6,6 +6,7 @@ import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
@@ -49,6 +50,16 @@ class MainActivity : Activity() {
             } else {
                 startService(Intent(this, BlockerVpnService::class.java).setAction("STOP"))
                 h.postDelayed({ refresh() }, 500)
+            }
+        })
+        root.addView(btn("Keep running in background") {
+            try {
+                startActivity(
+                    Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
+                        .setData(Uri.parse("package:$packageName"))
+                )
+            } catch (e: Exception) {
+                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
             }
         })
         root.addView(btn("Give usage access") {
@@ -99,7 +110,7 @@ class MainActivity : Activity() {
     }
 
     private fun startBlocker() {
-        startService(Intent(this, BlockerVpnService::class.java))
+        startForegroundService(Intent(this, BlockerVpnService::class.java))
         h.postDelayed({ refresh() }, 500)
     }
 

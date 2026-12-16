@@ -173,7 +173,7 @@ class MainActivity : Activity() {
         val name = EditText(this).apply { hint = "Name (e.g. Social bundle)" }
         val size = EditText(this).apply { hint = "Size in GB (e.g. 4.8)"; inputType = dec }
         val hours = EditText(this).apply {
-            hint = "Valid for hours (24 = 1 day, 168 = 7 days, 0 = none)"
+            hint = "Valid for hours (required: 24 = 1 day, 168 = 7 days)"
             inputType = dec
         }
         val lock = EditText(this).apply {
@@ -200,11 +200,11 @@ class MainActivity : Activity() {
             .setView(ScrollView(this).apply { addView(box) })
             .setPositiveButton("Save") { _, _ ->
                 val g = size.text.toString().toDoubleOrNull()
-                val hr = hours.text.toString().toDoubleOrNull() ?: 0.0
+                val hr = hours.text.toString().toDoubleOrNull() ?: 0.0  // must be above 0
                 val lk = lock.text.toString().toDoubleOrNull() ?: 0.0
                 val picked = checks.filter { it.second.isChecked && it.second.isEnabled }.map { it.first }
-                if (name.text.isBlank() || g == null || g <= 0 || hr < 0 || lk < 0 || picked.isEmpty()) {
-                    Toast.makeText(this, "Need a name, a size and at least one app", Toast.LENGTH_LONG).show()
+                if (name.text.isBlank() || g == null || g <= 0 || hr <= 0 || lk < 0 || picked.isEmpty()) {
+                    Toast.makeText(this, "Need a name, a size, a time limit (hours) and at least one app", Toast.LENGTH_LONG).show()
                 } else {
                     val l = Store.load(this)
                     l.add(

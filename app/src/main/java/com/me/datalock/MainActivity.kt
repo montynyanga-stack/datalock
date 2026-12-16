@@ -32,6 +32,7 @@ class MainActivity : Activity() {
             requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 2)
         }
         Notif.show(this)
+        showIcon()
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(40, 80, 40, 40)
@@ -72,8 +73,6 @@ class MainActivity : Activity() {
                     "Makes DataLock harder to uninstall.")
             startActivity(i)
         })
-        root.addView(btn("Hide app icon") { hideDialog() })
-        root.addView(btn("Show app icon") { setIcon(true) })
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(list)
         setContentView(ScrollView(this).apply { addView(root) })
@@ -84,22 +83,15 @@ class MainActivity : Activity() {
     private fun btn(t: String, f: () -> Unit) =
         Button(this).apply { text = t; setOnClickListener { f() } }
 
-    private fun setIcon(show: Boolean) {
-        packageManager.setComponentEnabledSetting(
-            ComponentName(this, "com.me.datalock.LauncherAlias"),
-            if (show) PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-            else PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-            PackageManager.DONT_KILL_APP
-        )
-        Toast.makeText(this, if (show) "Icon shown" else "Icon hidden", Toast.LENGTH_LONG).show()
-    }
-
-    private fun hideDialog() {
-        AlertDialog.Builder(this).setTitle("Hide app icon?")
-            .setMessage("Check first that you see the DataLock notification in your notification shade. " +
-                "Tap it to open DataLock. Other way: Settings > Apps > DataLock > Open.")
-            .setPositiveButton("Hide") { _, _ -> Notif.show(this); setIcon(false) }
-            .setNegativeButton("Cancel", null).show()
+    // The icon can never be hidden. If an older version hid it, bring it back.
+    private fun showIcon() {
+        try {
+            packageManager.setComponentEnabledSetting(
+                ComponentName(this, "com.me.datalock.LauncherAlias"),
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                PackageManager.DONT_KILL_APP
+            )
+        } catch (e: Exception) {}
     }
 
     override fun onResume() { super.onResume(); h.post(tick) }
@@ -136,6 +128,7 @@ class MainActivity : Activity() {
         val dpm = getSystemService(DEVICE_POLICY_SERVICE) as DevicePolicyManager
         val admin = dpm.isAdminActive(adminName())
         val packs = Store.tickLocks(this)
+        Policy.syncUninstall(this)
         status.text = (if (Store.isOn(this)) "Blocker: ON" else "Blocker: OFF") +
             "\nUninstall protection: " + (if (admin) "ON" else "OFF") +
             (if (access) "" else "\nUsage access is missing. Tap 'Give usage access', then pick DataLock.")

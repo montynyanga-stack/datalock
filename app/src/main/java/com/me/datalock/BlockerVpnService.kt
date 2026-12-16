@@ -60,6 +60,7 @@ class BlockerVpnService : VpnService() {
     private val tick = object : Runnable {
         override fun run() {
             Store.tickLocks(this@BlockerVpnService)
+            Policy.syncUninstall(this@BlockerVpnService)
             applyRules()
             h.postDelayed(this, 30000L)
         }

@@ -136,6 +136,26 @@ object Policy {
     fun expired(p: Pack) =
         p.valid > 0 && System.currentTimeMillis() >= p.start + p.valid
 
+    // Uninstall is allowed only when every bundle's time has run out and no lock is left.
+    fun uninstallAllowed(c: Context): Boolean {
+        val l = Store.tickLocks(c)
+        return l.all { expired(it) && it.lockLeft <= 0L }
+    }
+
+    // Works fully only when DataLock is Device Owner (set once from a computer).
+    // As a plain Device Admin, Android cannot block uninstall, only make it harder.
+    fun syncUninstall(c: Context) {
+        try {
+            val dpm = c.getSystemService(Context.DEVICE_POLICY_SERVICE) as android.app.admin.DevicePolicyManager
+            if (dpm.isDeviceOwnerApp(c.packageName)) {
+                dpm.setUninstallBlocked(
+                    android.content.ComponentName(c, AdminReceiver::class.java),
+                    c.packageName, !uninstallAllowed(c)
+                )
+            }
+        } catch (e: Exception) {}
+    }
+
     fun finished(c: Context, p: Pack) = expired(p) || Usage.used(c, p) >= p.size
 
     // Apps that are never blocked. Facebook can be free on Airtel, and the phone
@@ -180,6 +200,7 @@ object Notif {
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
         Notif.show(c)
+        Policy.syncUninstall(c)
         if (Store.isOn(c)) {
             try { c.startForegroundService(Intent(c, BlockerVpnService::class.java)) } catch (e: Exception) {}
         }
